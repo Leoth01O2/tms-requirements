@@ -1,0 +1,67 @@
+# GitHub Actions: Tự động gán label khi issue được tạo từ template (Section 5.3.8)
+name: Auto-label new issues
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  issues: write
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Auto-assign requirement labels
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const issue = context.payload.issue;
+            const title = issue.title || '';
+            const body = issue.body || '';
+            const existing = new Set((issue.labels || []).map(l => l.name));
+            const toAdd = new Set();
+
+            // 1. Loại yêu cầu theo tiền tố tiêu đề
+            if (/^\[FEAT\]/i.test(title) || /^\[NEED\]/i.test(title)) {
+              toAdd.add('feature');
+            } else if (/^\[UC\]/i.test(title)) {
+              toAdd.add('use-case');
+            } else if (/^\[SUPL\]/i.test(title)) {
+              toAdd.add('non-functional');
+            } else if (/^\[BUG\]/i.test(title)) {
+              toAdd.add('bug');
+            } else if (/^\[CR\]/i.test(title)) {
+              toAdd.add('change-request');
+            }
+
+            // 2. Mặc định gán needs-analysis cho yêu cầu mới (trừ bug)
+            const isBug = toAdd.has('bug') || existing.has('bug');
+            if (!isBug && !existing.has('ready-for-dev') && !existing.has('in-progress')) {
+              toAdd.add('needs-analysis');
+            }
+
+            // 3. Phát hiện NEED-01 / NEED-02 / NEED-03 trong nội dung
+            const needMatches = body.match(/\bNEED-0[1-3]\b/g) || [];
+            for (const n of needMatches) {
+              toAdd.add(n);
+            }
+
+            // 4. Phát hiện FURPS+ trong nội dung
+            const furpsMatches = body.match(/\bFURPS-[FURPS]\b/g) || [];
+            for (const f of furpsMatches) {
+              toAdd.add(f);
+            }
+
+            const missing = [...toAdd].filter(l => !existing.has(l));
+            if (missing.length > 0) {
+              await github.rest.issues.addLabels({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issue.number,
+                labels: missing
+              });
+              core.info(`Added labels to #${issue.number}: ${missing.join(', ')}`);
+            } else {
+              core.info(`No new labels needed for #${issue.number}`);
+            }

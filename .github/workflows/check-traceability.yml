@@ -1,0 +1,47 @@
+# GitHub Actions: Kiểm tra traceability định kỳ mỗi tuần (Section 5.3.8)
+name: Check Traceability
+
+on:
+  schedule:
+    - cron: '0 9 * * 1' # 9h sáng thứ Hai hàng tuần (UTC)
+  workflow_dispatch:     # Cho phép chạy thủ công
+
+permissions:
+  contents: read
+  issues: read
+
+jobs:
+  check-gaps:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Find orphan UC
+        run: |
+          echo "=== UC không liên kết FEAT ==="
+          ORPHANS=$(gh issue list --label "use-case" --state all \
+            --json number,title,body \
+            --jq '.[] | select((.body // "") | test("FEAT ID:\\s*FEAT-[0-9]+") | not) | "UC #\(.number): \(.title)"')
+          if [ -n "$ORPHANS" ]; then
+            echo "$ORPHANS"
+            while IFS= read -r line; do
+              echo "::warning::$line chưa liên kết FEAT cha!"
+            done <<< "$ORPHANS"
+          else
+            echo "Tất cả UC đều đã liên kết FEAT hợp lệ."
+          fi
+
+          echo ""
+          echo "=== SUPL không liên kết FEAT/UC ==="
+          ORPHAN_SUPL=$(gh issue list --label "non-functional" --state all \
+            --json number,title,body \
+            --jq '.[] | select(((.body // "") | test("FEAT-[0-9]+") | not) or ((.body // "") | test("UC-[A-Z]+-[0-9]+") | not)) | "SUPL #\(.number): \(.title)"')
+          if [ -n "$ORPHAN_SUPL" ]; then
+            echo "$ORPHAN_SUPL"
+            while IFS= read -r line; do
+              echo "::warning::$line thiếu liên kết FEAT hoặc UC!"
+            done <<< "$ORPHAN_SUPL"
+          else
+            echo "Tất cả SUPL đều đã liên kết FEAT và UC hợp lệ."
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

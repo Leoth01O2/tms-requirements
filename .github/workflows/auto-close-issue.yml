@@ -1,0 +1,36 @@
+# GitHub Actions: Tự động đóng issue khi PR liên kết được merge (Section 5.3.8)
+name: Auto-close linked issues on PR merge
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  issues: write
+
+jobs:
+  close-issues:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Close linked issues
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            const body = pr.body || '';
+            const regex = /(?:close|closes|closed|fix|fixes|fixed|resolve|resolves|resolved)\s+#(\d+)/gi;
+            const closedNumbers = new Set();
+            let match;
+            while ((match = regex.exec(body)) !== null) {
+              const issueNumber = parseInt(match[1], 10);
+              if (closedNumbers.has(issueNumber)) continue;
+              closedNumbers.add(issueNumber);
+              await github.rest.issues.update({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issueNumber,
+                state: 'closed'
+              });
+              core.info(`Closed linked issue #${issueNumber} via PR #${pr.number}`);
+            }
